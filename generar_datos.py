@@ -17,7 +17,11 @@ MAPA={
  'LEVANTE':'Levante','MALLORCA':'Mallorca','REAL ZARAGOZA':'Zaragoza','ZARAGOZA':'Zaragoza',
  'ALMERIA':'Almeria','CADIZ':'Cadiz','VALLADOLID':'Valladolid','CORDOBA':'Cordoba',
  'ALBACETE':'Albacete','HUESCA':'Huesca','MIRANDES':'Mirandes','ANDORRA':'Andorra',
- 'ELDENSE':'Eldense','CULTURAL LEONESA':'Leonesa','LEONESA':'Leonesa',
+ 'ELDENSE':'Eldense','CULTURAL LEONESA':'Cultural Leonesa','LEONESA':'Cultural Leonesa',
+ 'REAL BETIS':'Betis','R. BETIS':'Betis','CELTA VIGO':'Celta','R. CELTA':'Celta',
+ 'REAL OVIEDO':'Oviedo','R. SOCIEDAD':'Sociedad','RAYO':'Vallecano',
+ 'DEPORTIVO CORUNA':'La Coruna','DEPORTIVO LA CORUNA':'La Coruna','REAL VALLADOLID':'Valladolid',
+ 'REAL SPORTING':'Sp Gijon','REAL RACING':'Santander','RACING DE SANTANDER':'Santander',
 }
 MESES={'enero':1,'febrero':2,'marzo':3,'abril':4,'mayo':5,'junio':6,'julio':7,'agosto':8,
  'septiembre':9,'octubre':10,'noviembre':11,'diciembre':12}
@@ -66,7 +70,10 @@ def boleto_anterior():
         return 31,'2026-12-20',[('Sevilla','Santander'),('Valencia','Espanol'),('Osasuna','Villarreal'),('Barcelona','Sociedad'),('Vallecano','Malaga'),('Celta','Ath Madrid'),('Alaves','Elche'),('La Coruna','Real Madrid'),('Burgos','Girona'),('Castellon','Granada'),('Ceuta','Eibar'),('Sabadell','Las Palmas'),('Sp Gijon','Leganes'),('Tenerife','Oviedo'),('Ath Bilbao','Betis')]
 
 # --- Histórico de resultados (football-data.co.uk) ---
-seasons=[f"{y%100:02d}{(y+1)%100:02d}" for y in range(1993,2027)]
+_hoy=datetime.date.today()
+_ultima_temporada=_hoy.year if _hoy.month>=7 else _hoy.year-1
+seasons=[f"{y%100:02d}{(y+1)%100:02d}" for y in range(1993,_ultima_temporada+1)]
+ALIAS_DATOS={'Leonesa':'Cultural Leonesa','Villareal':'Villarreal','U.Las Palmas':'Las Palmas'}
 matches=[]; seen=set()
 for div in ['SP1','SP2']:
  for s in seasons:
@@ -86,7 +93,7 @@ for div in ['SP1','SP2']:
     key=(d.isoformat(),r['HomeTeam'].strip(),r['AwayTeam'].strip())
     if key in seen: continue
     seen.add(key)
-    matches.append([d.isoformat(),1 if div=='SP1' else 2,r['HomeTeam'].strip(),r['AwayTeam'].strip(),int(float(r['FTHG'])),int(float(r['FTAG']))])
+    matches.append([d.isoformat(),1 if div=='SP1' else 2,ALIAS_DATOS.get(r['HomeTeam'].strip(),r['HomeTeam'].strip()),ALIAS_DATOS.get(r['AwayTeam'].strip(),r['AwayTeam'].strip()),int(float(r['FTHG'])),int(float(r['FTAG']))])
     n+=1
    print(div,s,n)
   except Exception as e: print(div,s,'ERROR',e)
@@ -96,6 +103,11 @@ try:
     auto=boleto_automatico()
 except Exception as e:
     print('Boleto automatico ERROR',e); auto=None
+# No retroceder de jornada si la pagina devuelve un boleto antiguo, ni aceptar duplicados
+_previo=boleto_anterior()
+if auto and (auto[0]<_previo[0] or len({t for par in auto[2] for t in par})<28):
+    print('Boleto automatico descartado (jornada anterior o equipos duplicados):',auto[0])
+    auto=None
 if auto:
     jornada,fecha_boleto,boleto=auto
     print('Boleto automatico: jornada',jornada,fecha_boleto,boleto)
@@ -108,5 +120,12 @@ cierre=(datetime.date.fromisoformat(fecha_boleto)-datetime.timedelta(days=1)).is
 out={'actualizado':datetime.date.today().isoformat(),'jornada':jornada,'fecha_boleto':fecha_boleto,
  'cierre_venta':cierre,'cierre_orientativo':True,
  'boleto':[{'local':a,'visitante':b} for a,b in boleto],'partidos':matches}
+# Guardia: si la fuente falla a medias, no machacar el historico bueno con uno truncado
+try:
+    _previos=len(json.load(open(RUTA_DATOS)).get('partidos',[]))
+except Exception:
+    _previos=0
+if len(matches)<20000 or (_previos and len(matches)<_previos*0.9):
+    raise SystemExit(f'ERROR: solo {len(matches)} partidos (antes {_previos}); no sobrescribo datos.json')
 json.dump(out,open(RUTA_DATOS,'w'),ensure_ascii=False,separators=(',',':'))
 print('TOTAL',len(matches),matches[0][0],matches[-1][0])
